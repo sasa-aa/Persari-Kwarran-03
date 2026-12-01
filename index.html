@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sertifikat Daring PERSARI Kwarran Argomulyo 2026</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --hijau: #00963f;
+      --hijau-tua: #00742f;
+      --krem: #fff8e1;
+      --teks: #2b2b2b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Roboto, Arial, sans-serif;
+      color: var(--teks);
+      background: linear-gradient(135deg, #ffe082 0%, #ffb74d 100%);
+      min-height: 100vh;
+    }
+    .wadah { max-width: 960px; margin: 0 auto; padding: 32px 16px 48px; }
+    header { text-align: center; margin-bottom: 24px; }
+    header h1 { margin: 0 0 6px; font-size: 1.6rem; color: var(--hijau-tua); }
+    header p { margin: 0; font-size: .95rem; }
+    .kartu {
+      background: var(--krem);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 6px 20px rgba(0,0,0,.15);
+    }
+    form { display: flex; gap: 10px; flex-wrap: wrap; }
+    input[type="text"] {
+      flex: 1 1 260px;
+      padding: 12px 14px;
+      font-size: 1rem;
+      border: 2px solid #d9c27a;
+      border-radius: 8px;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--hijau); }
+    button {
+      padding: 12px 20px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #fff;
+      background: var(--hijau);
+      border: 0;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button:hover { background: var(--hijau-tua); }
+    button.sekunder { background: #fff; color: var(--hijau-tua); border: 2px solid var(--hijau); }
+    button.sekunder:hover { background: #e8f5e9; }
+    #pesan { margin: 12px 0 0; min-height: 1.4em; font-size: .95rem; }
+    #pesan.galat { color: #b71c1c; }
+    #hasil { display: none; margin-top: 20px; }
+    #hasil canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 6px;
+      box-shadow: 0 3px 12px rgba(0,0,0,.25);
+    }
+    .aksi { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; justify-content: center; }
+    footer { text-align: center; margin-top: 20px; font-size: .8rem; opacity: .8; }
+  </style>
+</head>
+<body>
+  <div class="wadah">
+    <header>
+      <h1>Sertifikat Daring PERSARI 2026</h1>
+      <p>Kwartir Ranting Argomulyo &middot; Gerakan Pramuka</p>
+    </header>
+
+    <div class="kartu">
+      <form id="formCari" autocomplete="off">
+        <input type="text" id="inputNama" placeholder="Ketik nama lengkap Anda" required>
+        <button type="submit">Cari Sertifikat</button>
+      </form>
+      <p id="pesan"></p>
+
+      <div id="hasil">
+        <canvas id="kanvas"></canvas>
+        <div class="aksi">
+          <button type="button" id="unduhPng">Unduh PNG</button>
+          <button type="button" id="unduhPdf" class="sekunder">Unduh PDF</button>
+        </div>
+      </div>
+    </div>
+
+    <footer>Ketik nama sesuai pendaftaran. Huruf besar/kecil tidak berpengaruh.</footer>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="peserta.js"></script>
+  <script>
+    /* ===== PENGATURAN POSISI NAMA (rasio terhadap ukuran gambar) ===== */
+    const KONFIGURASI = {
+      gambar: "template.png",
+      tengahX: 0.317,        // titik tengah garis nama (horizontal)
+      garisY: 0.488,         // posisi baseline nama (vertikal), tepat di atas garis
+      lebarMaks: 0.45,       // lebar maksimum nama (otomatis mengecil bila lebih panjang)
+      ukuranFont: 0.052,     // ukuran huruf awal terhadap tinggi gambar
+      jenisFont: '"Montserrat", "Segoe UI", Arial, sans-serif',
+      warna: "#2b2b2b"
+    };
+
+    /* ===== NORMALISASI NAMA: tidak peka huruf besar/kecil, spasi, dan aksen ===== */
+    const normalisasi = (teks) =>
+      teks
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    const indeks = new Map();
+    PESERTA.forEach((nama) => indeks.set(normalisasi(nama), nama));
+
+    const kanvas = document.getElementById("kanvas");
+    const ctx = kanvas.getContext("2d");
+    const pesan = document.getElementById("pesan");
+    const hasil = document.getElementById("hasil");
+    let namaAktif = "";
+
+    const gambarTemplate = new Image();
+    const gambarSiap = new Promise((resolve, reject) => {
+      gambarTemplate.onload = resolve;
+      gambarTemplate.onerror = () => reject(new Error("Gambar template tidak ditemukan."));
+    });
+    gambarTemplate.src = KONFIGURASI.gambar;
+
+    function gambarSertifikat(nama) {
+      const W = gambarTemplate.naturalWidth;
+      const H = gambarTemplate.naturalHeight;
+      kanvas.width = W;
+      kanvas.height = H;
+      ctx.drawImage(gambarTemplate, 0, 0, W, H);
+
+      let ukuran = H * KONFIGURASI.ukuranFont;
+      const lebarMaks = W * KONFIGURASI.lebarMaks;
+      ctx.font = `700 ${ukuran}px ${KONFIGURASI.jenisFont}`;
+      while (ctx.measureText(nama).width > lebarMaks && ukuran > 20) {
+        ukuran -= 2;
+        ctx.font = `700 ${ukuran}px ${KONFIGURASI.jenisFont}`;
+      }
+      ctx.fillStyle = KONFIGURASI.warna;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillText(nama, W * KONFIGURASI.tengahX, H * KONFIGURASI.garisY);
+    }
+
+    document.getElementById("formCari").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      pesan.className = "";
+      pesan.textContent = "";
+      hasil.style.display = "none";
+
+      const kunci = normalisasi(document.getElementById("inputNama").value);
+      if (!kunci) return;
+
+      const nama = indeks.get(kunci);
+      if (!nama) {
+        pesan.className = "galat";
+        pesan.textContent = "Nama tidak ditemukan. Periksa kembali penulisan nama Anda atau hubungi panitia.";
+        return;
+      }
+
+      try {
+        await gambarSiap;
+        if (document.fonts && document.fonts.load) {
+          await document.fonts.load(`700 40px "Montserrat"`).catch(() => {});
+        }
+        namaAktif = nama;
+        gambarSertifikat(nama);
+        hasil.style.display = "block";
+        pesan.textContent = "Sertifikat ditemukan atas nama: " + nama;
+        hasil.scrollIntoView({ behavior: "smooth", block: "start" });
+      } catch (err) {
+        pesan.className = "galat";
+        pesan.textContent = err.message;
+      }
+    });
+
+    const namaBerkas = () => "Sertifikat-PERSARI-" + namaAktif.replace(/\s+/g, "-");
+
+    document.getElementById("unduhPng").addEventListener("click", () => {
+      kanvas.toBlob((blob) => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = namaBerkas() + ".png";
+        a.click();
+        URL.revokeObjectURL(a.href);
+      }, "image/png");
+    });
+
+    document.getElementById("unduhPdf").addEventListener("click", () => {
+      const { jsPDF } = window.jspdf;
+      const W = kanvas.width, H = kanvas.height;
+      const pdf = new jsPDF({ orientation: W >= H ? "landscape" : "portrait", unit: "px", format: [W, H] });
+      pdf.addImage(kanvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, W, H);
+      pdf.save(namaBerkas() + ".pdf");
+    });
+  </script>
+</body>
+</html>
